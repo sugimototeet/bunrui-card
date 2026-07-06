@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ぶんるいカード</title>
+<style>
+  :root { --cw:clamp(60px, 10.5vmin, 106px); } /* カード幅: iPadの縦横どちらでも収まる */
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent;
+      user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  html,body { height:100%; overflow:hidden; overscroll-behavior:none; }
+  body {
+    font-family:"Hiragino Maru Gothic ProN","BIZ UDGothic","Yu Gothic",sans-serif;
+    background:#f5efe3;
+    display:flex; flex-direction:column;
+    height:100dvh;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* ===== 棚(ステージ選択) ===== */
+  #shelf { flex:1; display:flex; flex-direction:column; min-height:0; padding:16px; touch-action:pan-y; }
+  #shelf h1 { flex:none; text-align:center; font-size:clamp(20px,4vw,30px); color:#6b5334; font-weight:normal; letter-spacing:0.2em; padding-bottom:6px; }
+  #shelfsub { flex:none; text-align:center; font-size:14px; color:#a08d6a; padding-bottom:12px; }
+  #grid {
+    flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch;
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+    gap:10px; padding:4px 2px 20px;
+  }
+  .work {
+    background:#fffdf8; border:2px solid #d9c9a8; border-radius:12px;
+    box-shadow:0 3px 0 #d9c9a8; cursor:pointer; padding:10px 8px;
+    display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center;
+    position:relative;
+  }
+  .work:active { transform:translateY(2px); box-shadow:0 1px 0 #d9c9a8; }
+  .work .num { font-size:11px; color:#c0ab84; }
+  .work .icons { font-size:26px; letter-spacing:2px; }
+  .work .label { font-size:13px; color:#4a3b24; line-height:1.3; }
+  .work .star { position:absolute; top:4px; right:6px; font-size:16px; }
+
+  /* ===== ゲーム画面 ===== */
+  #game { flex:1; display:none; flex-direction:column; padding:12px; touch-action:none; }
+  #topbar { display:flex; justify-content:space-between; align-items:center; padding:4px 8px 10px; gap:8px; }
+  #backBtn {
+    font-size:clamp(14px,2.4vw,18px); color:#6b5334; background:#fffdf8;
+    border:2px solid #d9c9a8; border-radius:10px; padding:8px 16px; cursor:pointer; flex:none;
+  }
+  #levelName { font-size:clamp(14px,2.4vw,18px); color:#a08d6a; letter-spacing:0.1em; text-align:center; }
+  #deckcount { font-size:14px; color:#a08d6a; flex:none; min-width:90px; text-align:right; }
+
+  #mats { flex:1; display:flex; gap:12px; min-height:0; }
+  .mat {
+    flex:1; border-radius:16px; padding:8px;
+    display:flex; flex-direction:column; min-height:0;
+    background:#fbf7ee; border:3px solid var(--mc);
+  }
+  .mat .mathead { display:flex; align-items:center; justify-content:center; gap:8px; padding:2px 0 6px; flex:none; }
+  .mat .matdot { width:18px; height:18px; border-radius:50%; background:var(--mc); flex:none; }
+  .mat .matname { font-size:clamp(15px,2.6vw,22px); color:#4a3b24; letter-spacing:0.08em; }
+  .mat .matarea { flex:1; display:flex; flex-wrap:wrap; align-content:flex-start; justify-content:center; gap:6px; overflow:hidden; padding:2px; }
+
+  /* ===== カード ===== */
+  #deckrow { flex:none; display:flex; align-items:center; justify-content:center; padding:10px 0 4px; min-height:calc(var(--cw)*1.3); }
+  .card { width:var(--cw); height:calc(var(--cw)*1.19); border-radius:12px; position:relative; cursor:grab; touch-action:none; }
+  .card .face {
+    position:absolute; inset:0; border-radius:12px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:#ffffff; border:2px solid #e2d6bc; box-shadow:0 2px 5px rgba(90,70,40,.15);
+  }
+  .card .face .pic { font-size:calc(var(--cw)*0.46); line-height:1.1; }
+  .card .face .word { font-size:calc(var(--cw)*0.16); color:#4a3b24; margin-top:4px; letter-spacing:0.05em; }
+  /* こたえあわせ: 表のまま色のふち+色マークが付く */
+  .card .mark {
+    position:absolute; top:4px; left:4px; width:calc(var(--cw)*0.19); height:calc(var(--cw)*0.19); border-radius:50%;
+    display:none; z-index:2; box-shadow:0 1px 2px rgba(0,0,0,.2);
+  }
+  .card.reveal .mark { display:block; animation:pop .4s ease; }
+  .card.reveal .face { border:4px solid var(--cc); }
+  .card.wiggle { animation:wiggle 1.2s ease-in-out infinite; }
+  @keyframes wiggle {
+    0%,100% { transform:rotate(0deg); }
+    25% { transform:rotate(-4deg) translateY(-2px); }
+    75% { transform:rotate(4deg) translateY(-2px); }
+  }
+
+  #controls { flex:none; display:flex; justify-content:center; gap:16px; padding:10px 0 4px; min-height:60px; align-items:center; }
+  .ctl {
+    font-size:clamp(15px,2.5vw,19px); color:#4a3b24; background:#fffdf8;
+    border:2px solid #d9c9a8; border-radius:12px; padding:12px 28px; cursor:pointer; letter-spacing:0.08em;
+  }
+  .ctl:active { transform:translateY(2px); }
+  .hidden { display:none !important; }
+
+  #ghost { position:fixed; pointer-events:none; z-index:1000; display:none; }
+
+  /* ===== クリア演出 ===== */
+  #clearOverlay {
+    position:fixed; inset:0; z-index:2000; display:none;
+    align-items:center; justify-content:center; flex-direction:column; gap:20px;
+    background:rgba(255,250,235,.92);
+  }
+  #clearOverlay.show { display:flex; }
+  #clearBadge { font-size:clamp(60px,14vw,110px); animation:pop .6s ease; }
+  #clearText { font-size:clamp(30px,7vw,54px); color:#e0913a; letter-spacing:0.15em; font-weight:bold; animation:pop .6s ease .1s backwards; }
+  #clearStars { font-size:clamp(28px,6vw,44px); animation:pop .6s ease .25s backwards; }
+  #clearBtns { display:flex; gap:16px; animation:pop .6s ease .4s backwards; }
+  .clearbtn {
+    font-size:clamp(17px,3vw,22px); padding:14px 30px; border-radius:14px; cursor:pointer; letter-spacing:0.08em;
+    border:none; box-shadow:0 4px 0 rgba(0,0,0,.15);
+  }
+  .clearbtn:active { transform:translateY(3px); box-shadow:0 1px 0 rgba(0,0,0,.15); }
+  #nextBtn { background:#f0a03c; color:#fff; }
+  #homeBtn { background:#fffdf8; color:#6b5334; border:2px solid #d9c9a8; }
+  @keyframes pop { 0%{transform:scale(0);} 70%{transform:scale(1.15);} 100%{transform:scale(1);} }
+
+  .confetti {
+    position:fixed; top:-20px; z-index:1999; pointer-events:none;
+    width:12px; height:12px; opacity:.95;
+    animation:fall linear forwards;
+  }
+  @keyframes fall {
+    to { transform:translateY(110vh) rotate(720deg); }
+  }
+</style>
+</head>
+<body>
+
+<div id="shelf">
+  <h1>ぶんるいカード</h1>
+  <div id="shelfsub">すきな おしごとを えらんでね</div>
+  <div id="grid"></div>
+</div>
+
+<div id="game">
+  <div id="topbar">
+    <button id="backBtn">← たなにもどる</button>
+    <span id="levelName"></span>
+    <span id="deckcount"></span>
+  </div>
+  <div id="mats"></div>
+  <div id="deckrow"></div>
+  <div id="controls">
+    <button id="flipBtn" class="ctl hidden">こたえあわせ</button>
+  </div>
+</div>
+
+<div id="ghost"></div>
+
+<div id="clearOverlay">
+  <div id="clearBadge">🏆</div>
+  <div id="clearText">ステージクリア！</div>
+  <div id="clearStars">⭐⭐⭐</div>
+  <div id="clearBtns">
+    <button id="nextBtn" class="clearbtn">つぎのステージ ▶</button>
+    <button id="homeBtn" class="clearbtn">たなにもどる</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* ================= ステージデータ(50) =================
+   形式: {n:お題名, c:[[カテゴリ名, "絵文字|ことば", ...], ...]}
+   各カテゴリはカードの「プール」。遊ぶたびにここからランダムに引いて
+   1ステージ最大7枚だけ出す(毎回違うカードが出る) */
+const LEVELS = [
+ {n:"いきもの と のりもの", c:[["いきもの","🐕|いぬ","🐈|ねこ","🐘|ぞう","🐰|うさぎ","🐢|かめ","🐦|とり"],["のりもの","🚗|くるま","🚌|ばす","✈️|ひこうき","🚂|でんしゃ","🚲|じてんしゃ","🚢|ふね"]]},
+ {n:"くだもの と やさい", c:[["くだもの","🍎|りんご","🍌|ばなな","🍇|ぶどう","🍓|いちご","🍊|みかん","🍑|もも","🍉|すいか"],["やさい","🥕|にんじん","🍅|とまと","🥒|きゅうり","🍆|なす","🥔|じゃがいも","🌽|とうもろこし"]]},
+ {n:"キッチン と おふろ", c:[["キッチン","🍳|ふらいぱん","🥄|すぷーん","🍽️|おさら","🍴|ふぉーく","🥢|おはし","🍲|おなべ"],["おふろ","🧼|せっけん","🧴|しゃんぷー","🚿|しゃわー","🛁|よくそう","🐤|あひるのおもちゃ"]]},
+ {n:"そら と うみ", c:[["そら","☀️|たいよう","⭐|ほし","☁️|くも","🌙|つき","🌈|にじ","✈️|ひこうき"],["うみ","🐟|さかな","🐙|たこ","🦀|かに","🐬|いるか","🐚|かいがら","🦈|さめ"]]},
+ {n:"あつい と つめたい", c:[["あつい","🔥|ひ","☀️|たいよう","🍜|らーめん","♨️|おんせん","🍲|すーぷ"],["つめたい","🧊|こおり","⛄|ゆきだるま","🍦|あいす","❄️|ゆき","🍧|かきごおり","🐧|ぺんぎん"]]},
+ {n:"おおきい と ちいさい", c:[["おおきい","🐘|ぞう","🦒|きりん","🐋|くじら","🦖|きょうりゅう","🐻|くま"],["ちいさい","🐜|あり","🐞|てんとうむし","🐌|かたつむり","🐝|はち","🐁|ねずみ"]]},
+ {n:"とぶ と およぐ", c:[["とぶ","🦅|わし","🦋|ちょうちょ","🐝|はち","🐦|とり","🦇|こうもり"],["およぐ","🐬|いるか","🐠|さかな","🐢|かめ","🐙|たこ","🦈|さめ"]]},
+ {n:"あかいもの と きいろいもの", c:[["あか","🍎|りんご","🍓|いちご","🚒|しょうぼうしゃ","🍅|とまと","🌹|ばら","🦀|かに"],["きいろ","🍌|ばなな","🌻|ひまわり","🍋|れもん","⭐|ほし","🐤|ひよこ"]]},
+ {n:"たべられる と たべられない", c:[["たべられる","🍞|ぱん","🍙|おにぎり","🍰|けーき","🍎|りんご","🧀|ちーず"],["たべられない","⚽|ぼーる","✏️|えんぴつ","👟|くつ","📕|ほん","🧸|ぬいぐるみ","⌚|とけい"]]},
+ {n:"ひる と よる", c:[["ひる","☀️|たいよう","🌈|にじ","⛅|くも","🐔|にわとり","🌻|ひまわり"],["よる","🌙|つき","⭐|ほし","🦉|ふくろう","🦇|こうもり","🛏️|べっど"]]},
+ {n:"りく と そら の のりもの", c:[["りく","🚗|くるま","🚂|でんしゃ","🚲|じてんしゃ","🚌|ばす","🚚|とらっく","🏍️|ばいく"],["そら","✈️|ひこうき","🚁|へりこぷたー","🎈|ききゅう","🚀|ろけっと","🛸|ゆーふぉー"]]},
+ {n:"どうぶつえん と おうち", c:[["どうぶつえん","🦁|らいおん","🐼|ぱんだ","🦒|きりん","🐘|ぞう","🐒|さる","🐯|とら"],["おうち","🐕|いぬ","🐈|ねこ","🐹|はむすたー","🐰|うさぎ","🐠|きんぎょ"]]},
+ {n:"はれのひ と あめのひ", c:[["はれ","😎|さんぐらす","👒|ぼうし","🍉|すいか","☀️|たいよう","⛱️|ぱらそる"],["あめ","☔|かさ","🥾|ながぐつ","🐸|かえる","💧|あめつぶ","🐌|かたつむり"]]},
+ {n:"おかし と ごはん", c:[["おかし","🍪|くっきー","🍬|あめ","🍩|どーなつ","🍫|ちょこ","🍰|けーき","🍭|きゃんでぃ"],["ごはん","🍚|ごはん","🍜|らーめん","🍛|かれー","🍞|ぱん","🍙|おにぎり","🍝|すぱげってぃ"]]},
+ {n:"がっき と すぽーつ", c:[["がっき","🎹|ぴあの","🥁|たいこ","🎸|ぎたー","🎺|らっぱ","🎻|ばいおりん","🔔|すず"],["すぽーつ","⚽|さっかー","⚾|やきゅう","🏀|ばすけっと","🎾|てにす","🏊|すいえい","🏸|ばどみんとん"]]},
+ {n:"むし と とり", c:[["むし","🐝|はち","🐞|てんとうむし","🦋|ちょうちょ","🐜|あり","🐛|いもむし"],["とり","🐦|ことり","🦅|わし","🦆|かも","🐔|にわとり","🦉|ふくろう","🐧|ぺんぎん"]]},
+ {n:"きるもの と はくもの", c:[["きるもの","👕|しゃつ","🧥|じゃけっと","👗|わんぴーす","👘|きもの","👚|ぶらうす"],["はくもの","👟|くつ","🧦|くつした","👢|ぶーつ","👞|かわぐつ","👡|さんだる","👖|ずぼん"]]},
+ {n:"のみもの と たべもの", c:[["のみもの","🥛|ぎゅうにゅう","🧃|じゅーす","🍵|おちゃ","🥤|そーだ","☕|ここあ","💧|みず"],["たべもの","🍞|ぱん","🍎|りんご","🍙|おにぎり","🍌|ばなな","🧀|ちーず","🍰|けーき"]]},
+ {n:"まるい と しかくい", c:[["まるい","⚽|ぼーる","🍊|みかん","🌕|つき","🍩|どーなつ","⏰|とけい"],["しかくい","📦|はこ","📕|ほん","🎁|ぷれぜんと","📺|てれび","🧱|れんが"]]},
+ {n:"はる と ふゆ", c:[["はる","🌸|さくら","🦋|ちょうちょ","🌷|ちゅーりっぷ","🐝|はち","🍓|いちご","🌱|め"],["ふゆ","⛄|ゆきだるま","🧤|てぶくろ","🧣|まふらー","❄️|ゆき","⛷️|すきー","🧥|こーと"]]},
+ {n:"なつ と あき", c:[["なつ","🍉|すいか","🌻|ひまわり","⛱️|ぱらそる","🍧|かきごおり","🌊|うみ","👒|むぎわらぼうし"],["あき","🍁|もみじ","🌰|くり","🍄|きのこ","🍂|おちば","🍠|やきいも"]]},
+ {n:"びょういん と こうえん", c:[["びょういん","💊|くすり","🚑|きゅうきゅうしゃ","😷|ますく","💉|ちゅうしゃ","🌡️|たいおんけい"],["こうえん","🪁|たこ","⚽|ぼーる","🎠|もくば","🛴|きっくぼーど","🌳|き","🎈|ふうせん"]]},
+ {n:"かぶるもの と てにつけるもの", c:[["かぶるもの","👒|むぎわらぼうし","⛑️|へるめっと","🎩|ぼうし","👑|かんむり","🧢|きゃっぷ"],["てにつけるもの","🧤|てぶくろ","💍|ゆびわ","⌚|とけい","🥊|ぐろーぶ"]]},
+ {n:"がっき と こうぐ", c:[["がっき","🎺|らっぱ","🥁|たいこ","🔔|すず","🎹|ぴあの","🎸|ぎたー","🎻|ばいおりん"],["こうぐ","✂️|はさみ","🔨|とんかち","🔧|すぱな","🔩|ねじ","🪓|おの"]]},
+ {n:"ぶんぼうぐ と おもちゃ", c:[["ぶんぼうぐ","✏️|えんぴつ","📏|じょうぎ","🖍️|くれよん","✂️|はさみ","📒|のーと","🖊️|ぺん"],["おもちゃ","🧸|ぬいぐるみ","🪀|よーよー","🎲|さいころ","🎈|ふうせん","🪁|たこ","🎠|もくば"]]},
+ {n:"しろい と くろい", c:[["しろ","⛄|ゆきだるま","🐑|ひつじ","🥛|ぎゅうにゅう","🍚|ごはん","☁️|くも"],["くろ","🐜|あり","🦇|こうもり","🎱|くろいたま","🕷️|くも(むし)","🕶️|さんぐらす"]]},
+ {n:"みどり と むらさき", c:[["みどり","🥦|ぶろっこりー","🐸|かえる","🥒|きゅうり","🍏|あおりんご","🌲|き","🐢|かめ"],["むらさき","🍆|なす","🍇|ぶどう","🍠|さつまいも","🔮|すいしょうだま"]]},
+ {n:"あし 2ほん と 4ほん", c:[["2ほん","🐧|ぺんぎん","🐔|にわとり","🦆|あひる","🐤|ひよこ","🦉|ふくろう"],["4ほん","🐕|いぬ","🐈|ねこ","🐄|うし","🐖|ぶた","🐎|うま","🦁|らいおん"]]},
+ {n:"うみ と りく の のりもの", c:[["うみ","🚢|ふね","⛵|よっと","🛶|かぬー","🚤|ぼーと"],["りく","🚗|くるま","🚚|とらっく","🏍️|ばいく","🚌|ばす","🚜|とらくたー","🚕|たくしー"]]},
+ {n:"こうえん と いえのなか", c:[["こうえん","🪁|たこ","⚽|ぼーる","🎠|もくば","🛴|きっくぼーど","🌳|き","🎈|ふうせん"],["いえのなか","🛏️|べっど","📺|てれび","🛋️|そふぁ","🪑|いす","🚪|どあ"]]},
+ {n:"あおい と ぴんくの もの", c:[["あお","🐳|くじら","🐬|いるか","💧|みず","🧢|きゃっぷ","🌊|なみ"],["ぴんく","🌸|さくら","🐷|ぶた","🍑|もも","🌷|ちゅーりっぷ","🍧|かきごおり"]]},
+ {n:"ながい と まるい", c:[["ながい","🐍|へび","✏️|えんぴつ","🥖|ながいぱん","🦒|きりん","🚂|でんしゃ","📏|じょうぎ"],["まるい","🍩|どーなつ","🍊|みかん","🍪|くっきー","⚽|ぼーる","🌕|つき"]]},
+ {n:"あしがない と あしがある", c:[["あしがない","🐍|へび","🐟|さかな","🐌|かたつむり","🐬|いるか","🦈|さめ"],["あしがある","🐕|いぬ","🐔|にわとり","🐜|あり","🐈|ねこ","🐘|ぞう","🐸|かえる"]]},
+ {n:"さむいところ と あついところ", c:[["さむいところ","🐧|ぺんぎん","⛄|ゆきだるま","🧊|こおり","❄️|ゆき","🧤|てぶくろ","⛷️|すきー"],["あついところ","🦁|らいおん","🐪|らくだ","🌵|さぼてん","☀️|たいよう","🏜️|さばく","🥥|やしのみ"]]},
+ {n:"やさい と おかし", c:[["やさい","🥦|ぶろっこりー","🌽|とうもろこし","🥬|きゃべつ","🥕|にんじん","🍅|とまと","🥒|きゅうり"],["おかし","🍫|ちょこ","🍭|きゃんでぃ","🧁|かっぷけーき","🍪|くっきー","🍬|あめ","🍩|どーなつ"]]},
+ {n:"あつい と つめたい のみもの", c:[["あつい","🍵|おちゃ","☕|ここあ","🍲|すーぷ","🥣|みそしる"],["つめたい","🧃|じゅーす","🥤|そーだ","🥛|ぎゅうにゅう","🧊|こおりみず"]]},
+ {n:"おはな と き", c:[["おはな","🌸|さくら","🌻|ひまわり","🌷|ちゅーりっぷ","🌹|ばら","🌼|まーがれっと"],["き","🌲|もみのき","🌴|やしのき","🎄|くりすますつりー","🌳|おおきなき","🎍|たけ"]]},
+ {n:"かお と からだ", c:[["かお","👀|め","👃|はな","👂|みみ","👄|くち","👅|した"],["からだ","✋|て","🦶|あし","💪|うで","👍|おやゆび"]]},
+ {n:"はれ と くもり と あめ", c:[["はれ","☀️|たいよう","😎|さんぐらす","🌻|ひまわり","⛱️|ぱらそる"],["くもり","☁️|くも","🌫️|きり","🌥️|くもとたいよう"],["あめ","☔|かさ","💧|あめ","🐸|かえる","🥾|ながぐつ"]]},
+ {n:"すっぱい と あまい", c:[["すっぱい","🍋|れもん","🥝|きうい","🍏|あおりんご"],["あまい","🍯|はちみつ","🍫|ちょこ","🍮|ぷりん","🍰|けーき","🍬|あめ"]]},
+ {n:"かたい と やわらかい", c:[["かたい","🧱|れんが","🔨|とんかち","🥥|ここなっつ","💎|ほうせき"],["やわらかい","🧸|ぬいぐるみ","🍮|ぷりん","🍞|ぱん","☁️|くも","🍡|おだんご"]]},
+ {n:"どうぶつえん と すいぞくかん", c:[["どうぶつえん","🦁|らいおん","🐼|ぱんだ","🐒|さる","🦒|きりん","🐯|とら","🦓|しまうま"],["すいぞくかん","🐬|いるか","🐙|たこ","🦈|さめ","🐠|ねったいぎょ","🦀|かに","🐢|うみがめ"]]},
+ {n:"きんきゅうしゃ と まちのくるま", c:[["きんきゅうしゃ","🚑|きゅうきゅうしゃ","🚒|しょうぼうしゃ","🚓|ぱとかー"],["まちのくるま","🚗|くるま","🚕|たくしー","🚌|ばす","🚚|とらっく","🚜|とらくたー"]]},
+ {n:"ぶんぼうぐ と しょっき", c:[["ぶんぼうぐ","✏️|えんぴつ","📏|じょうぎ","✂️|はさみ","🖍️|くれよん","📒|のーと"],["しょっき","🥢|おはし","🥄|すぷーん","🍴|ふぉーく","🍽️|おさら","🥣|おわん"]]},
+ {n:"よる と ひる の いきもの", c:[["よる","🦉|ふくろう","🦇|こうもり","🐺|おおかみ","🦝|たぬき"],["ひる","🐔|にわとり","🐝|はち","🦋|ちょうちょ","🐦|ことり","🐿️|りす"]]},
+ {n:"つちのなか と つちのうえ", c:[["つちのなか","🥕|にんじん","🥔|じゃがいも","🍠|さつまいも","🧅|たまねぎ"],["つちのうえ","🍅|とまと","🥒|きゅうり","🌽|とうもろこし","🍆|なす","🥬|きゃべつ"]]},
+ {n:"ころがる と ころがらない", c:[["ころがる","⚽|ぼーる","🍊|みかん","🍩|どーなつ","🎾|てにすぼーる","🌰|くり"],["ころがらない","📦|はこ","📕|ほん","🧱|れんが","📺|てれび","🪑|いす"]]},
+ {n:"おもい と かるい", c:[["おもい","🐘|ぞう","🚚|とらっく","🚂|でんしゃ","🐋|くじら","⚓|いかり"],["かるい","🎈|ふうせん","🦋|ちょうちょ","🍃|はっぱ","☁️|くも","🐜|あり"]]},
+ {n:"はる と なつ と ふゆ", c:[["はる","🌸|さくら","🌷|ちゅーりっぷ","🐝|はち"],["なつ","🍉|すいか","🌻|ひまわり","⛱️|ぱらそる"],["ふゆ","⛄|ゆきだるま","🧤|てぶくろ","🧣|まふらー","❄️|ゆき"]]},
+ {n:"でんきでうごく と つかわない", c:[["でんきでうごく","📺|てれび","💻|ぱそこん","🤖|ろぼっと","🎮|げーむき","📱|すまほ","🔦|かいちゅうでんとう"],["でんきをつかわない","📕|ほん","🧸|ぬいぐるみ","🪀|よーよー","✏️|えんぴつ","🧱|れんが"]]}
+];
+
+const CAT_COLORS = ["#c94f4f","#4f7ac9","#5e9e56","#c98b3d","#b06ac9"];
+
+/* ================= クリア記録 ================= */
+let cleared = new Set();
+try {
+  const s = localStorage.getItem("bunrui-clear");
+  if (s) cleared = new Set(JSON.parse(s));
+} catch(e) {}
+function saveCleared() {
+  try { localStorage.setItem("bunrui-clear", JSON.stringify([...cleared])); } catch(e) {}
+}
+
+/* ================= 棚 ================= */
+const shelf = document.getElementById("shelf");
+const grid  = document.getElementById("grid");
+const game  = document.getElementById("game");
+
+function buildShelf() {
+  grid.innerHTML = "";
+  LEVELS.forEach((lv, i) => {
+    const btn = document.createElement("div");
+    btn.className = "work";
+    const icons = lv.c.map(cat => cat[1].split("|")[0]).join(" ");
+    btn.innerHTML = `<span class="num">すてーじ ${i+1}</span>
+      <span class="icons">${icons}</span>
+      <span class="label">${lv.n}</span>
+      ${cleared.has(i) ? '<span class="star">⭐</span>' : ''}`;
+    btn.addEventListener("pointerup", () => startLevel(i));
+    grid.appendChild(btn);
+  });
+}
+buildShelf();
+
+/* ================= ゲーム状態 ================= */
+let levelIdx = 0;
+let deck = [];
+let flipped = false;
+
+const matsEl   = document.getElementById("mats");
+const deckrow  = document.getElementById("deckrow");
+const flipBtn  = document.getElementById("flipBtn");
+const deckcount= document.getElementById("deckcount");
+const levelName= document.getElementById("levelName");
+
+document.getElementById("backBtn").addEventListener("pointerup", goShelf);
+flipBtn.addEventListener("pointerup", flipAll);
+document.getElementById("nextBtn").addEventListener("pointerup", () => {
+  hideClear();
+  startLevel((levelIdx + 1) % LEVELS.length);
+});
+document.getElementById("homeBtn").addEventListener("pointerup", () => {
+  hideClear();
+  goShelf();
+});
+
+function goShelf() {
+  game.style.display = "none";
+  buildShelf();
+  shelf.style.display = "flex";
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function startLevel(i) {
+  levelIdx = i;
+  const level = LEVELS[i];
+  flipped = false;
+  levelName.textContent = `${i+1}. ${level.n}`;
+
+  matsEl.innerHTML = "";
+  deck = [];
+  // 1ステージ最大7枚: プールからランダムに引く(毎回違うカードが出る)
+  const per = level.c.length === 2 ? [3,4] : [2,2,3];
+  shuffle(per); // どのカテゴリが多めになるかもランダム
+  level.c.forEach((cat, ci) => {
+    const color = CAT_COLORS[ci % CAT_COLORS.length];
+    const m = document.createElement("div");
+    m.className = "mat";
+    m.dataset.cat = String(ci);
+    m.style.setProperty("--mc", color);
+    m.innerHTML = `<div class="mathead"><span class="matdot"></span>
+      <span class="matname">${cat[0]}</span></div>
+      <div class="matarea"></div>`;
+    matsEl.appendChild(m);
+
+    const pool = shuffle(cat.slice(1));
+    const take = pool.slice(0, Math.min(per[ci], pool.length));
+    take.forEach(s => {
+      const [pic, word] = s.split("|");
+      deck.push({ pic, word, cat:String(ci), color });
+    });
+  });
+  shuffle(deck);
+
+  flipBtn.classList.add("hidden");
+  shelf.style.display = "none";
+  game.style.display = "flex";
+  showNextCard();
+}
+
+function makeCardEl(data) {
+  const c = document.createElement("div");
+  c.className = "card";
+  c.style.setProperty("--cc", data.color);
+  c.innerHTML = `
+    <div class="face"><div class="pic">${data.pic}</div><div class="word">${data.word}</div></div>
+    <div class="mark" style="background:${data.color}"></div>`;
+  c._data = data;
+  return c;
+}
+
+function showNextCard() {
+  deckrow.innerHTML = "";
+  deckcount.textContent = deck.length > 0 ? `のこり ${deck.length} まい` : "";
+  if (deck.length === 0) {
+    if (!flipped) flipBtn.classList.remove("hidden");
+    return;
+  }
+  const el = makeCardEl(deck[0]);
+  enableDrag(el, true);
+  deckrow.appendChild(el);
+}
+
+/* ================= ドラッグ ================= */
+const ghost = document.getElementById("ghost");
+let dragEl = null;
+let gW = 53, gH = 63; // ゴーストの中心オフセット(カードサイズから毎回計算)
+
+function enableDrag(el, fromDeck) {
+  el.addEventListener("pointerdown", ev => {
+    ev.preventDefault();
+    dragEl = el;
+    el._fromDeck = fromDeck;
+    startGhost(el, ev);
+  });
+}
+
+function startGhost(el, ev) {
+  const r = el.getBoundingClientRect();
+  gW = r.width / 2;
+  gH = r.height / 2;
+  ghost.innerHTML = "";
+  const clone = el.cloneNode(true);
+  clone.style.width = r.width + "px";
+  clone.style.height = r.height + "px";
+  clone.style.opacity = ".85";
+  ghost.appendChild(clone);
+  ghost.style.display = "block";
+  moveGhost(ev);
+  el.style.visibility = "hidden";
+}
+
+function moveGhost(ev) {
+  ghost.style.left = (ev.clientX - gW) + "px";
+  ghost.style.top  = (ev.clientY - gH) + "px";
+}
+
+window.addEventListener("pointermove", ev => {
+  if (dragEl) moveGhost(ev);
+});
+
+window.addEventListener("pointerup", ev => {
+  if (!dragEl) return;
+  const el = dragEl;
+  dragEl = null;
+  ghost.style.display = "none";
+  el.style.visibility = "";
+
+  const target = document.elementFromPoint(ev.clientX, ev.clientY);
+  const mat = target ? target.closest(".mat") : null;
+
+  if (mat) {
+    const placedEl = makeCardEl(el._data);
+    if (flipped) placedEl.classList.add("reveal");
+    enableDrag(placedEl, false);
+    placedEl._onMat = mat.dataset.cat;
+    mat.querySelector(".matarea").appendChild(placedEl);
+
+    if (el._fromDeck) {
+      deck.shift();
+      showNextCard();
+    } else {
+      el.remove();
+      if (flipped) checkAllCorrect(true); // 直したらすぐ揺れが止まる
+    }
+  }
+});
+
+/* ================= 答え合わせ(自己訂正) ================= */
+function flipAll() {
+  flipped = true;
+  flipBtn.classList.add("hidden");
+  document.querySelectorAll(".mat .card").forEach(c => c.classList.add("reveal"));
+  // A: マット全体をカテゴリ色にうっすら染めて、違うカードが浮き上がって見えるように
+  document.querySelectorAll(".mat").forEach(mat => {
+    const color = getComputedStyle(mat).getPropertyValue("--mc").trim();
+    mat.style.background = color + "22";
+  });
+  // まず答え合わせ(全部合っていればすぐクリア)
+  setTimeout(() => checkAllCorrect(false), 700);
+  // B: 少し待ってから、それでも残っている間違いカードをそっと揺らす
+  setTimeout(() => checkAllCorrect(true), 2500);
+}
+
+function checkAllCorrect(withWiggle) {
+  let allOk = true;
+  document.querySelectorAll(".mat").forEach(mat => {
+    mat.querySelectorAll(".card").forEach(c => {
+      const ok = c._data.cat === mat.dataset.cat;
+      if (!ok) allOk = false;
+      if (withWiggle) c.classList.toggle("wiggle", !ok);
+      else if (ok) c.classList.remove("wiggle");
+    });
+  });
+  if (allOk) {
+    document.querySelectorAll(".card.wiggle").forEach(c => c.classList.remove("wiggle"));
+    celebrate();
+  }
+}
+
+/* ================= クリア演出 ================= */
+const overlay = document.getElementById("clearOverlay");
+
+function celebrate() {
+  cleared.add(levelIdx);
+  saveCleared();
+  overlay.classList.add("show");
+  spawnConfetti();
+  playFanfare();
+}
+
+function hideClear() {
+  overlay.classList.remove("show");
+  document.querySelectorAll(".confetti").forEach(c => c.remove());
+}
+
+function spawnConfetti() {
+  const colors = ["#e05a5a","#f0a03c","#f2d24d","#6cbf5e","#5a8de0","#b06ac9","#f28bb4"];
+  for (let i = 0; i < 80; i++) {
+    const p = document.createElement("div");
+    p.className = "confetti";
+    p.style.left = Math.random() * 100 + "vw";
+    p.style.background = colors[Math.floor(Math.random() * colors.length)];
+    p.style.width  = (8 + Math.random() * 8) + "px";
+    p.style.height = (8 + Math.random() * 8) + "px";
+    p.style.borderRadius = Math.random() < 0.5 ? "50%" : "2px";
+    p.style.animationDuration = (1.8 + Math.random() * 2) + "s";
+    p.style.animationDelay = (Math.random() * 0.8) + "s";
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 5000);
+  }
+}
+
+/* 短いファンファーレ(声なし・ただの音) */
+function playFanfare() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523.25, 659.25, 783.99, 1046.5]; // ド ミ ソ ド
+    notes.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = "triangle";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.15);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.15 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.15 + (i === notes.length-1 ? 0.7 : 0.25));
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.15);
+      o.stop(ctx.currentTime + i * 0.15 + 0.8);
+    });
+  } catch(e) {}
+}
+</script>
+</body>
+</html>
